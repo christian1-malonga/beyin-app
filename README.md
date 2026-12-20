@@ -177,7 +177,7 @@ All figures below are for the shipped checkpoint on the **full 7 200-image datas
 | **Principal risks** | Confident errors on the glioma/meningioma boundary; domain shift across scanners/populations; prevalence shift distorting precision; absence of demographic metadata precludes fairness auditing |
 | **Mitigations** | Confidence abstention (margin & threshold gates); explicit uncertainty wording; heat-map inspection affordance; mandatory human-review disclaimer in every surface |
 | **Runtime** | CPU-only inference forced in code (`infer.py`, `app.py`); ~0.11 s forward+backward, ~0.66 s end-to-end per image |
-| **Licence** | No licence specified — default copyright; add a `LICENSE` before redistribution |
+| **Licence** | Code under the [MIT License](LICENSE); the training data keeps its own dataset licence |
 
 ## 8. Reproducing the training run
 
