@@ -1,23 +1,43 @@
+<div align="center">
+
 # Beyin App
 
-<h4 align="center">Brain MRI tumour classification with mechanistic explanations — transfer-learned MobileNetV2, Grad-CAM visual grounding, deterministic decision policy. Trains on a free GPU tier; infers on commodity CPU.</h4>
+**Explainable brain MRI tumour classification that runs on a laptop CPU.**
 
-<p align="center">
-<img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python">
-<img src="https://img.shields.io/badge/PyTorch-2.x-EE4C2C?logo=pytorch&logoColor=white" alt="PyTorch">
-<img src="https://img.shields.io/badge/Backbone-MobileNetV2-0d8a96" alt="Backbone">
-<img src="https://img.shields.io/badge/Val%20accuracy-0.89-brightgreen" alt="Accuracy">
-<img src="https://img.shields.io/badge/Macro--F1-0.90-brightgreen" alt="F1">
-<img src="https://img.shields.io/badge/Checkpoint-9.1%20MB-blue" alt="Size">
-<img src="https://img.shields.io/badge/Inference-CPU%20~0.66%20s-orange" alt="Latency">
-</p>
+Transfer-learned MobileNetV2 · Grad-CAM visual grounding · Deterministic decision policy with abstention
 
-![MRI input and Grad-CAM output for three representative cases](docs/demo.jpg)
+[![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)](https://www.python.org/)
+[![PyTorch](https://img.shields.io/badge/PyTorch-2.x-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](https://pytorch.org/)
+[![Backbone](https://img.shields.io/badge/Backbone-MobileNetV2-0D8A96?style=flat-square)](https://arxiv.org/abs/1801.04381)
+[![Accuracy](https://img.shields.io/badge/accuracy-0.89-2EA44F?style=flat-square)](#6-evaluation)
+[![Macro F1](https://img.shields.io/badge/macro--F1-0.90-2EA44F?style=flat-square)](#6-evaluation)
+[![Model size](https://img.shields.io/badge/checkpoint-9.1%20MB-0A66C2?style=flat-square)](#7-model-card)
+[![CPU latency](https://img.shields.io/badge/CPU%20inference-0.66%20s-6E7781?style=flat-square)](#7-model-card)
+[![License](https://img.shields.io/badge/license-MIT-0A66C2?style=flat-square)](LICENSE)
 
-**TL;DR.** A 4-class brain-MRI slice classifier (`glioma` · `meningioma` · `pituitary` · `notumor`) built on ImageNet-pretrained MobileNetV2. The shipped checkpoint reaches **0.89 accuracy / 0.90 macro-F1** on the full 7 200-image public dataset (5 600 images unseen during training). Every prediction is accompanied by **visual grounding** (Grad-CAM) and a **deterministic, auditable rationale** — confidence, decision margin, entropy, attention geometry — fused into plain language, including an explicit **abstention path** ("UNCERTAIN — needs human review"). Total footprint: 2.2 M parameters, 9.1 MB on disk, ~0.66 s per image on CPU including explanation generation.
+[Problem](#1-problem-statement) · [Methodology](#3-methodology) · [Explainability](#5-explainability--decision-policy) · [Evaluation](#6-evaluation) · [Model card](#7-model-card) · [Inference](#9-running-inference)
 
-> ### ⚠️ Regulatory & safety notice
-> Beyin App is a **research and education artifact**. It is not a medical device, has no regulatory clearance (FDA/CE/notified-body), and produces **no diagnosis**. Outputs must never inform clinical decisions without expert radiological review of the complete imaging study. See [Model card](#7-model-card) for intended use and out-of-scope conditions.
+<img src="docs/demo.jpg" alt="MRI input and Grad-CAM output for three representative cases" width="780">
+
+</div>
+
+---
+
+## Summary
+
+A four-class brain MRI slice classifier (`glioma`, `meningioma`, `pituitary`, `notumor`) built on an ImageNet-pretrained
+MobileNetV2. The shipped checkpoint reaches **0.89 accuracy and 0.90 macro-F1** on the full 7,200-image public dataset,
+of which 5,600 images were never seen during training.
+
+Every prediction comes with **visual grounding** (Grad-CAM) and a **deterministic, auditable rationale** built from
+computed quantities (confidence, decision margin, entropy and attention geometry), including an explicit **abstention
+path** that routes ambiguous cases to human review. The full system has 2.2 M parameters, weighs 9.1 MB and runs in
+about 0.66 s per image on CPU, explanation included.
+
+> [!WARNING]
+> **Research and education use only.** Beyin App is not a medical device, has no regulatory clearance (FDA or CE) and
+> produces no diagnosis. Its outputs must never inform clinical decisions without expert radiological review of the
+> complete imaging study. See the [model card](#7-model-card) for intended use and out-of-scope conditions.
 
 ---
 
@@ -43,7 +63,7 @@
 
 Radiological triage of brain MRI is time-critical and expertise-distributed: specialist neuroradiologists are scarce, and single-slice screening is repetitive. The engineering question this project answers:
 
-> *Can a milliwatt-class model, trained on public data and constrained to run on a laptop CPU, triage a single axial MRI slice into four clinically meaningful classes — and, when it cannot, say so honestly?*
+> *Can a compact model, trained on public data and constrained to run on a laptop CPU, triage a single axial MRI slice into four clinically meaningful classes — and, when it cannot, say so honestly?*
 
 Three constraints shaped every design choice:
 
@@ -86,31 +106,24 @@ Three constraints shaped every design choice:
 
 ## 4. System architecture
 
-```
-TRAINING PIPELINE (Colab/Kaggle T4 or CPU)
-  download_dataset.py ──► ImageFolder ──► stratified 80/20 split
-                                              │
-                    MobileNetV2 (ImageNet weights) + fine-tune
-                                              │
-                          early stop on val macro-F1
-                                              │
-                              best.pt ──► best.onnx (optional)
-
-INFERENCE PIPELINE (CPU, stateless)
-  MRI slice ──► 128×128 + normalise
-                    │
-          ┌─────────┴──────────┐
-          ▼                    ▼
-   forward pass          Grad-CAM on features[-1]
-   logits ─► softmax         │
-          │            heatmap ─► overlay + focus/spread stats
-          ▼                    │
-   p₁, margin, entropy        │
-          └─────────┬──────────┘
-                    ▼
-        deterministic decision policy (justify.py)
-                    ▼
-   verdict + written rationale + heat map + raw numbers
+```mermaid
+flowchart TB
+    subgraph Training["Training pipeline (Colab or Kaggle T4, or CPU)"]
+        T1[download_dataset.py] --> T2[ImageFolder]
+        T2 --> T3[Seeded stratified 80/20 split]
+        T3 --> T4[MobileNetV2, ImageNet weights<br/>full fine-tuning]
+        T4 --> T5[Early stopping on validation macro-F1]
+        T5 --> T6[best.pt and optional best.onnx]
+    end
+    subgraph Inference["Inference pipeline (CPU, stateless)"]
+        I1[MRI slice] --> I2[Resize 128 x 128 and normalise]
+        I2 --> I3[Forward pass<br/>softmax, margin, entropy]
+        I2 --> I4[Grad-CAM on last conv block<br/>focus and spread]
+        I3 --> I5[Deterministic decision policy]
+        I4 --> I5
+        I5 --> I6[Verdict, written rationale,<br/>heat map, raw scores]
+    end
+    T6 -.-> I3
 ```
 
 Both pipelines are pure PyTorch + OpenCV; the dependency surface is intentionally small enough to audit in one sitting.
@@ -131,7 +144,7 @@ Explanation is **mechanistic** — every claim in the output text maps to a comp
 |---|---|
 | *p₁* < 0.55 **or** margin < 0.10 | **UNCERTAIN — needs human review** (with the offending statistic quoted) |
 | winner = `notumor`, *p₁* ≥ 0.55 | **NO ABNORMALITY** (confidence level stated; rationale cites diffuse attention) |
-| a tumour class wins | **⟨TYPE⟩ suspected** (confidence level; rationale cites focal attention + class-specific prior, e.g. sellar location for pituitary) |
+| a tumour class wins | **&lt;TYPE&gt; suspected** (confidence level; rationale cites focal attention + class-specific prior, e.g. sellar location for pituitary) |
 
 The abstention clause is the ethically load-bearing part of the design: the system's worst failure is a confident wrong answer, so low-margin cases are routed to a human rather than resolved by guesswork.
 
@@ -222,16 +235,16 @@ Single source of truth: `config.yaml` (train + infer read the same file; the che
 |---|---|---|
 | `model.img_size` | 128 | 224 for the accuracy-max protocol — must match at inference |
 | `model.pretrained` | true | `false` = from-scratch (not recommended, see §3) |
-| `model.dropout` | 0.2 | head regularisation |
-| `train.batch_size` | 64 | 16 if RAM-constrained |
-| `train.epochs` | 12 | notebook default |
+| `model.dropout` | 0.2 | Head regularisation |
+| `train.batch_size` | 32 | Fits a free T4 and most CPUs; use 16 if memory-constrained |
+| `train.epochs` | 12 | Notebook default |
 | `train.lr` / `train.weight_decay` | 3e-4 / 1e-4 | AdamW |
-| `train.val_split` | 0.2 | stratified, seed 42 |
-| `train.early_stop_patience` | 4 | on val macro-F1 |
-| `train.amp` | true | activates only when CUDA present |
-| `infer.threshold_low` | 0.55 | below → abstain |
-| `infer.threshold_high` | 0.80 | above → "high confidence" wording |
-| margin gate | 0.10 | hard-coded in `src/justify.py` |
+| `train.val_split` | 0.2 | Stratified, seed 42 |
+| `train.early_stop_patience` | 4 | On validation macro-F1 |
+| `train.amp` | true | Active only when CUDA is present |
+| `infer.threshold_low` | 0.55 | Below this, the system abstains |
+| `infer.threshold_high` | 0.80 | Above this, "high confidence" wording |
+| margin gate | 0.10 | Defined in `src/justify.py` |
 
 ## 11. Repository structure
 
@@ -271,6 +284,10 @@ beyin-app/
 - [ ] YOLOv8n localisation variant — contingent on box annotations
 - [ ] Prospective validation design (IRB-ready protocol document)
 
----
+## License
 
-**Author:** [christian1-malonga](https://github.com/christian1-malonga) · **Stack:** PyTorch · torchvision · OpenCV · scikit-learn · Gradio · **Licence:** none specified (default copyright) · **Contact:** via GitHub.
+Code released under the [MIT License](LICENSE). The training dataset remains subject to its own licence on Kaggle.
+
+## Author
+
+**Christian Malonga** — AI Engineer · [GitHub](https://github.com/christian1-malonga)
